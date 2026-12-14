@@ -2,17 +2,29 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleName</key><string>Assemble</string>
-	<key>CFBundleDisplayName</key><string>Assemble</string>
-	<key>CFBundleIdentifier</key><string>com.fintonlabs.assemble</string>
-	<key>CFBundleExecutable</key><string>Assemble</string>
-	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>1.0.0</string>
-	<key>CFBundleVersion</key><string>1</string>
-	<key>LSMinimumSystemVersion</key><string>13.0</string>
-	<key>LSUIElement</key><true/>
-	<key>NSHighResolutionCapable</key><true/>
-	<key>NSAppleEventsUsageDescription</key><string>Assemble moves and resizes your iTerm windows.</string>
-	<key>NSHumanReadableCopyright</key><string>MIT License - Copyright (c) fintonlabs.com</string>
+	<key>CFBundleDisplayName</key>
+	<string>Assemble</string>
+	<key>CFBundleExecutable</key>
+	<string>Assemble</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.fintonlabs.assemble</string>
+	<key>CFBundleName</key>
+	<string>Assemble</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1.0.0</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Assemble moves and resizes your iTerm windows.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>MIT License - Copyright (c) fintonlabs.com</string>
 </dict>
 </plist>
