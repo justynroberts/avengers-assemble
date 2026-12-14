@@ -20,6 +20,13 @@ GitHub release with the DMG attached.
 If notarytool returns **403 "required agreement is missing or has expired"**, the Apple developer
 account needs the new agreement accepted at developer.apple.com. Nothing is wrong with the build.
 
+## Self-update
+
+Installed copies find new releases through `https://api.github.com/repos/<AssembleUpdateRepo>/releases/latest`
+and download the attached `.dmg`. Every release must therefore keep **one .dmg asset**, keep the app inside
+named `Assemble.app`, and stay signed by the same Developer ID team. The repo must be public, or the API
+returns 404 and installed copies never see an update.
+
 ## Checking a release as a downloader
 
 ```bash

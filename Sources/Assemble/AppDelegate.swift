@@ -16,6 +16,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let appNameKey = "targetAppName"
     private let frontmost = "frontmost"
     private let defaultApp = (id: "com.googlecode.iterm2", name: "iTerm2")
+    private let autoUpdateKey = "checkForUpdatesAutomatically"
+    private let promptedKey = "lastPromptedUpdateVersion"
+
+    private var availableUpdate: Release?
+    private var updateTimer: Timer?
+    private var installing = false
+
+    private var autoUpdate: Bool {
+        get { defaults.object(forKey: autoUpdateKey) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: autoUpdateKey) }
+    }
 
     private var gap: Double {
         get { defaults.object(forKey: gapKey) as? Double ?? 8 }
@@ -32,6 +43,81 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         menu.delegate = self
+
+        // First check shortly after launch, then daily.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.backgroundCheck() }
+        updateTimer = Timer.scheduledTimer(withTimeInterval: 24 * 60 * 60, repeats: true) { [weak self] _ in
+            self?.backgroundCheck()
+        }
+    }
+
+    // MARK: Updates
+
+    private func backgroundCheck() {
+        guard autoUpdate, !installing else { return }
+        Task { @MainActor in
+            guard let release = try? await Updater.latest(),
+                  Updater.isNewer(release.version, than: Updater.currentVersion) else { return }
+            availableUpdate = release
+            // Ask once per version; afterwards it waits in the menu.
+            if defaults.string(forKey: promptedKey) != release.version {
+                defaults.set(release.version, forKey: promptedKey)
+                offer(release)
+            }
+        }
+    }
+
+    @objc private func checkForUpdates() {
+        Task { @MainActor in
+            do {
+                let release = try await Updater.latest()
+                if Updater.isNewer(release.version, than: Updater.currentVersion) {
+                    availableUpdate = release
+                    offer(release)
+                } else {
+                    alert("Assemble is up to date.", info: "You have version \(Updater.currentVersion), the latest release.")
+                }
+            } catch {
+                alert("Couldn't check for updates.", info: error.localizedDescription)
+            }
+        }
+    }
+
+    @objc private func installAvailableUpdate() {
+        if let availableUpdate { install(availableUpdate) }
+    }
+
+    private func offer(_ release: Release) {
+        let a = NSAlert()
+        a.messageText = "Assemble \(release.version) is available."
+        a.informativeText = "You have \(Updater.currentVersion). Assemble will install the update and restart."
+        a.addButton(withTitle: "Install and Restart")
+        a.addButton(withTitle: "Later")
+        a.addButton(withTitle: "Release Notes")
+        NSApp.activate(ignoringOtherApps: true)
+        switch a.runModal() {
+        case .alertFirstButtonReturn: install(release)
+        case .alertThirdButtonReturn: NSWorkspace.shared.open(release.pageURL)
+        default: break
+        }
+    }
+
+    private func install(_ release: Release) {
+        guard !installing else { return }
+        installing = true
+        statusItem.button?.image = symbol("arrow.down.circle")
+        statusItem.button?.toolTip = "Installing Assemble \(release.version)…"
+        Task { @MainActor in
+            do {
+                let app = try await Updater.install(release)
+                Updater.relaunch(app)
+            } catch {
+                installing = false
+                statusItem.button?.image = Icon.assemble()
+                statusItem.button?.toolTip = "Assemble windows (right-click for options)"
+                alert("The update wasn't installed.", info: error.localizedDescription)
+            }
+        }
     }
 
     // MARK: Click handling
@@ -109,6 +195,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.removeAllItems()
 
         let runTitle = targetAppTitle == "Frontmost App" ? "Assemble Frontmost App's Windows" : "Assemble \(targetAppTitle) Windows"
+        if let update = availableUpdate, Updater.isNewer(update.version, than: Updater.currentVersion) {
+            let item = NSMenuItem(title: "Install Update \(update.version)…", action: #selector(installAvailableUpdate), keyEquivalent: "")
+            item.target = self
+            item.isEnabled = !installing
+            menu.addItem(item)
+            menu.addItem(.separator())
+        }
+
         let run = NSMenuItem(title: runTitle, action: #selector(assemble), keyEquivalent: "")
         run.target = self
         menu.addItem(run)
@@ -156,6 +250,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         login.target = self
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(login)
+        menu.addItem(.separator())
+
+        let check = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        check.target = self
+        menu.addItem(check)
+        let auto = NSMenuItem(title: "Check Automatically", action: #selector(toggleAutoUpdate), keyEquivalent: "")
+        auto.target = self
+        auto.state = autoUpdate ? .on : .off
+        menu.addItem(auto)
         menu.addItem(.separator())
 
         let about = NSMenuItem(title: "About Assemble: Made by FintonLabs", action: #selector(openAbout), keyEquivalent: "")
@@ -217,6 +320,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         defaults.set(uuid, forKey: targetKey)
         defaults.set(display.name, forKey: targetNameKey)
     }
+
+    @objc private func toggleAutoUpdate() { autoUpdate.toggle() }
 
     @objc private func pickGap(_ sender: NSMenuItem) {
         if let value = sender.representedObject as? Double { gap = value }

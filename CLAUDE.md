@@ -37,6 +37,11 @@ ad-hoc builds re-prompt after every rebuild.
 - `Sources/Assemble/Displays.swift` — monitors are identified by **display UUID** (stable across replugging),
   not index or CGDirectDisplayID. Converts `NSScreen.visibleFrame` (bottom-left origin) to AppleScript's
   top-left-origin global coordinates using the primary screen's height.
+- `Sources/Assemble/Updater.swift` — self-update from GitHub `releases/latest` (repo slug in Info.plist key
+  `AssembleUpdateRepo`; the repo must be public or the API 404s). Downloads the .dmg, mounts it, and installs
+  only if the app passes a code requirement pinning bundle ID + Developer ID + the **running copy's own team
+  ID**, and `spctl` accepts it; then swaps with `replaceItemAt` beside the current bundle and relaunches.
+  Checks 5s after launch and daily; prompts once per version, then offers it in the menu.
 - `Sources/Assemble/AppDelegate.swift` — status item, menu (rebuilt in `menuNeedsUpdate`), UserDefaults keys
   `targetDisplayUUID`, `targetDisplayName`, `targetAppBundleID` (`frontmost` = sentinel), `targetAppName`, `gap`. No monitor chosen → main display.
 
