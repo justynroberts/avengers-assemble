@@ -12,6 +12,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let targetKey = "targetDisplayUUID"
     private let targetNameKey = "targetDisplayName"
     private let gapKey = "gap"
+    private let appKey = "targetAppBundleID"
+    private let appNameKey = "targetAppName"
+    private let frontmost = "frontmost"
+    private let defaultApp = (id: "com.googlecode.iterm2", name: "iTerm2")
 
     private var gap: Double {
         get { defaults.object(forKey: gapKey) as? Double ?? 8 }
@@ -22,7 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
             button.image = Icon.assemble()
-            button.toolTip = "Assemble iTerm windows (right-click for options)"
+            button.toolTip = "Assemble windows (right-click for options)"
             button.target = self
             button.action = #selector(statusClicked)
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -49,8 +53,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Assemble
 
     @objc private func assemble() {
-        guard ITerm.isRunning else {
+        guard Windows.isTrusted else {
+            Windows.requestTrust()
             flash("xmark")
+            return
+        }
+        guard let app = targetApp() else {
+            flash("xmark")   // the chosen app isn't running
             return
         }
         guard let display = targetDisplay() else {
@@ -59,19 +68,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                   info: "Connect it, or right-click the Assemble icon and pick another monitor.")
             return
         }
-        do {
-            let ids = try ITerm.visibleWindowIDs()
-            guard !ids.isEmpty else { flash("xmark"); return }
-            let frames = Layout.frames(count: ids.count, in: display.usableRectTopLeft, gap: gap)
-            try ITerm.place(Array(zip(ids, frames)).map { (id: $0.0, frame: $0.1) })
-            flash("checkmark")
-        } catch ITerm.Failure.notAuthorised {
-            alert("Assemble isn't allowed to control iTerm.",
-                  info: "Open System Settings > Privacy & Security > Automation, and turn on iTerm under Assemble.",
-                  settingsURL: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")
-        } catch {
-            alert("Couldn't move the iTerm windows.", info: "\(error)")
+        let windows = Windows.tileable(of: app)
+        guard !windows.isEmpty else { flash("xmark"); return }
+        let frames = Layout.frames(count: windows.count, in: display.usableRectTopLeft, gap: gap)
+        Windows.withEnhancedUIOff(app) {
+            for (window, frame) in zip(windows, frames) { Windows.place(window, in: frame) }
         }
+        flash("checkmark")
+    }
+
+    /// The app whose windows get assembled: the saved one if it's running, or
+    /// whichever app is frontmost when "Frontmost App" is chosen.
+    private func targetApp() -> NSRunningApplication? {
+        let id = defaults.string(forKey: appKey) ?? defaultApp.id
+        if id == frontmost {
+            let front = NSWorkspace.shared.frontmostApplication
+            return front?.bundleIdentifier == Bundle.main.bundleIdentifier ? nil : front
+        }
+        return NSRunningApplication.runningApplications(withBundleIdentifier: id).first
+    }
+
+    private var targetAppTitle: String {
+        let id = defaults.string(forKey: appKey) ?? defaultApp.id
+        if id == frontmost { return "Frontmost App" }
+        return defaults.string(forKey: appNameKey) ?? defaultApp.name
     }
 
     /// The chosen monitor, or the main display if none has been chosen yet.
@@ -88,9 +108,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
 
-        let run = NSMenuItem(title: "Assemble iTerm Windows", action: #selector(assemble), keyEquivalent: "")
+        let runTitle = targetAppTitle == "Frontmost App" ? "Assemble Frontmost App's Windows" : "Assemble \(targetAppTitle) Windows"
+        let run = NSMenuItem(title: runTitle, action: #selector(assemble), keyEquivalent: "")
         run.target = self
         menu.addItem(run)
+        menu.addItem(.separator())
+
+        let appItem = NSMenuItem(title: "App: \(targetAppTitle)", action: nil, keyEquivalent: "")
+        appItem.submenu = appMenu()
+        menu.addItem(appItem)
         menu.addItem(.separator())
 
         menu.addItem(sectionHeader("Move windows to"))
@@ -140,6 +166,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(quit)
     }
 
+    /// "Frontmost App", then every running app with a Dock icon. A saved app
+    /// that isn't running stays listed so the choice is visible.
+    private func appMenu() -> NSMenu {
+        let sub = NSMenu()
+        let saved = defaults.string(forKey: appKey) ?? defaultApp.id
+
+        let front = NSMenuItem(title: "Frontmost App", action: #selector(pickApp(_:)), keyEquivalent: "")
+        front.target = self
+        front.representedObject = frontmost
+        front.state = saved == frontmost ? .on : .off
+        sub.addItem(front)
+        sub.addItem(.separator())
+
+        var seen = Set<String>()
+        let apps = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != nil
+                && $0.bundleIdentifier != Bundle.main.bundleIdentifier }
+            .filter { seen.insert($0.bundleIdentifier!).inserted }
+            .sorted { ($0.localizedName ?? "").localizedCaseInsensitiveCompare($1.localizedName ?? "") == .orderedAscending }
+        for app in apps {
+            let item = NSMenuItem(title: app.localizedName ?? app.bundleIdentifier!, action: #selector(pickApp(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = app.bundleIdentifier
+            item.state = saved == app.bundleIdentifier ? .on : .off
+            if let icon = app.icon?.copy() as? NSImage {
+                icon.size = NSSize(width: 16, height: 16)
+                item.image = icon
+            }
+            sub.addItem(item)
+        }
+        if saved != frontmost, !apps.contains(where: { $0.bundleIdentifier == saved }) {
+            let item = NSMenuItem(title: "\(targetAppTitle)  (not running)", action: nil, keyEquivalent: "")
+            item.state = .on
+            item.isEnabled = false
+            sub.addItem(item)
+        }
+        return sub
+    }
+
+    @objc private func pickApp(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        defaults.set(id, forKey: appKey)
+        defaults.set(id == frontmost ? nil : sender.title, forKey: appNameKey)
+    }
+
     @objc private func pickDisplay(_ sender: NSMenuItem) {
         guard let uuid = sender.representedObject as? String,
               let display = Display.find(uuid: uuid) else { return }
@@ -167,7 +238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
         let a = NSAlert()
         a.messageText = "Assemble \(version)"
-        a.informativeText = "Click the menu bar icon to tile every iTerm window on your chosen monitor.\n\nMade by FintonLabs"
+        a.informativeText = "Click the menu bar icon to tile every window of your chosen app on your chosen monitor.\n\nMade by FintonLabs"
         a.addButton(withTitle: "OK")
         a.addButton(withTitle: "Visit fintonlabs.com")
         NSApp.activate(ignoringOtherApps: true)

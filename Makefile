@@ -23,7 +23,7 @@ app: build ## Assemble build/Assemble.app and sign it
 	mkdir -p $(APP)/Contents/MacOS
 	cp .build/release/Assemble $(APP)/Contents/MacOS/Assemble
 	cp Resources/Info.plist $(APP)/Contents/Info.plist
-	codesign --force --options runtime $(TIMESTAMP) --entitlements Resources/Assemble.entitlements --sign "$(SIGN_ID)" $(APP)
+	codesign --force --options runtime $(TIMESTAMP) --sign "$(SIGN_ID)" $(APP)
 	@echo "Signed with: $(SIGN_ID)"
 
 install: app ## Copy to /Applications (quits a running copy first)

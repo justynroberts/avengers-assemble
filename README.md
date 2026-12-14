@@ -1,11 +1,12 @@
 # Assemble
 
-Menu bar app that moves every iTerm2 window to the monitor you pick and tiles them in an equal grid.
+Menu bar app that moves every window of an app you pick (iTerm, Chrome, anything, or whichever app is in front)
+to the monitor you pick and tiles them in an equal grid.
 
 - **Left-click** the icon to assemble.
-- **Right-click** to choose the target monitor, gap size, and Open at Login.
+- **Right-click** to choose the app, the target monitor, gap size, and Open at Login.
 
-Build and install: `make run` (needs Xcode command line tools). The first click asks for permission to
-control iTerm; if you deny it, re-enable it in System Settings > Privacy & Security > Automation.
+Build and install: `make run` (needs Xcode command line tools). The first click asks for Accessibility
+permission (System Settings > Privacy & Security > Accessibility), which is what lets it move other apps' windows.
 
 MIT License - Copyright (c) fintonlabs.com
