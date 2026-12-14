@@ -1,9 +1,12 @@
 # MIT License - Copyright (c) fintonlabs.com
 APP      := build/Assemble.app
 DEST     := /Applications/Assemble.app
-# First "Apple Development" identity keeps the Automation permission across
-# rebuilds; falls back to ad-hoc signing (macOS then re-asks after each build).
-SIGN_ID  ?= $(shell security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development/{print $$2; exit}')
+# Sign local builds with the same Developer ID as releases. The Accessibility
+# grant is tied to the signature, so a differently signed local build and a
+# release would each need their own grant and invalidate each other's. Falls back
+# to Apple Development, then ad-hoc (macOS re-asks after every ad-hoc build).
+SIGN_ID  ?= $(shell security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Developer ID Application/{print $$2; exit}')
+SIGN_ID  := $(if $(SIGN_ID),$(SIGN_ID),$(shell security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development/{print $$2; exit}'))
 SIGN_ID  := $(if $(SIGN_ID),$(SIGN_ID),-)
 TIMESTAMP := $(if $(filter -,$(SIGN_ID)),,--timestamp)
 

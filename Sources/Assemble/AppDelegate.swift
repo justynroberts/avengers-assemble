@@ -140,8 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func assemble() {
         guard Windows.isTrusted else {
-            Windows.requestTrust()
-            flash("xmark")
+            askForAccessibility()
             return
         }
         guard let app = targetApp() else {
@@ -156,11 +155,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let windows = Windows.tileable(of: app)
         guard !windows.isEmpty else { flash("xmark"); return }
+
+        // Bring minimised windows back first. They animate out of the Dock and
+        // ignore moves until that finishes, so tile after a short wait.
+        let minimised = windows.filter(Windows.isMinimised)
+        minimised.forEach(Windows.restore)
+        app.activate(options: [.activateAllWindows])
+
         let frames = Layout.frames(count: windows.count, in: display.usableRectTopLeft, gap: gap)
-        Windows.withEnhancedUIOff(app) {
-            for (window, frame) in zip(windows, frames) { Windows.place(window, in: frame) }
+        let tile = {
+            Windows.withEnhancedUIOff(app) {
+                for (window, frame) in zip(windows, frames) { Windows.place(window, in: frame) }
+            }
+            windows.reversed().forEach(Windows.raise)   // keep the original stacking order
+            self.flash("checkmark")
         }
-        flash("checkmark")
+        if minimised.isEmpty {
+            tile()
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: tile)
+        }
+    }
+
+    /// The system prompt appears only the first time. If an older build with a
+    /// different signature was granted, Settings shows Assemble switched on but
+    /// the grant doesn't match this copy; resetting clears that stale entry.
+    private func askForAccessibility() {
+        let a = NSAlert()
+        a.messageText = "Assemble needs Accessibility permission to move windows."
+        a.informativeText = """
+        Turn on Assemble in System Settings > Privacy & Security > Accessibility.
+
+        If it's already on and you still see this, the entry belongs to an older copy of Assemble. \
+        Choose Reset Permission, then turn Assemble on again when asked.
+        """
+        a.addButton(withTitle: "Open Settings")
+        a.addButton(withTitle: "Reset Permission")
+        a.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        switch a.runModal() {
+        case .alertFirstButtonReturn:
+            Windows.requestTrust()
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                NSWorkspace.shared.open(url)
+            }
+        case .alertSecondButtonReturn:
+            Windows.resetTrust()
+            Windows.requestTrust()
+        default:
+            break
+        }
     }
 
     /// The app whose windows get assembled: the saved one if it's running, or

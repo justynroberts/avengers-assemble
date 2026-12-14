@@ -14,16 +14,39 @@ enum Windows {
         AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
     }
 
-    /// The app's normal windows on the current Space, front to back. Skips
-    /// minimised and full-screen windows, dialogs, panels and palettes.
+    /// Removes every Accessibility entry for this bundle ID, including stale
+    /// ones from copies signed differently, so the next grant matches this copy.
+    static func resetTrust() {
+        guard let id = Bundle.main.bundleIdentifier else { return }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        p.arguments = ["reset", "Accessibility", id]
+        try? p.run()
+        p.waitUntilExit()
+    }
+
+    /// The app's normal windows, front to back, minimised ones included.
+    /// Skips full-screen windows, dialogs, panels and palettes.
     static func tileable(of app: NSRunningApplication) -> [AXUIElement] {
         let axApp = AXUIElementCreateApplication(app.processIdentifier)
         guard let windows = attribute(axApp, kAXWindowsAttribute) as? [AXUIElement] else { return [] }
         return windows.filter { w in
             attribute(w, kAXSubroleAttribute) as? String == kAXStandardWindowSubrole
-                && attribute(w, kAXMinimizedAttribute) as? Bool != true
                 && attribute(w, "AXFullScreen") as? Bool != true
         }
+    }
+
+    static func isMinimised(_ window: AXUIElement) -> Bool {
+        attribute(window, kAXMinimizedAttribute) as? Bool == true
+    }
+
+    /// Un-minimises the window (it then animates back out of the Dock).
+    static func restore(_ window: AXUIElement) {
+        AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+    }
+
+    static func raise(_ window: AXUIElement) {
+        AXUIElementPerformAction(window, kAXRaiseAction as CFString)
     }
 
     /// Size, then position, then size again: the first resize can be clamped
